@@ -6,7 +6,7 @@
  * sehingga seluruh fitur UI, input, dan export Excel dapat langsung diuji.
  */
 window.APP_CONFIG = {
-  APPS_SCRIPT_URL: "",
+  APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbxeCYEAAy4q8Om25tTULJQKTQXzZo7Fo0pHWFGKpf5jnEgRLJRrUl-QCZS7Dbuu4Rmw/exec",
 
   // Path file template Excel di root folder proyek
   TEMPLATE_PATH: "./template.xlsx",
