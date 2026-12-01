@@ -740,13 +740,14 @@
         if (!val) return;
         if (!map.no && (val === "no" || val === "no." || val.includes("nomor"))) map.no = colNum;
         else if (!map.tanggal && (val.includes("tanggal") || val.includes("tgl"))) map.tanggal = colNum;
-        else if (!map.keterangan && (val.includes("keterangan") || val.includes("uraian") || val.includes("deskripsi"))) map.keterangan = colNum;
+        else if (!map.keterangan && (val.includes("kebutuhan") || val.includes("keterangan") || val.includes("uraian") || val.includes("deskripsi"))) map.keterangan = colNum;
         else if (!map.nominal && (val.includes("nominal") || val.includes("harga") || val.includes("total") || val.includes("jumlah rp"))) map.nominal = colNum;
-        else if (!map.jumlahOrang && (val.includes("orang") || val.includes("jml") || val.includes("qty") || val.includes("pax"))) map.jumlahOrang = colNum;
+        else if (!map.jumlahOrang && (val.includes("orang") || val.includes("peserta") || val.includes("jml") || val.includes("qty") || val.includes("pax"))) map.jumlahOrang = colNum;
         else if (!map.nota && (val.includes("nota") || val.includes("lampiran") || val.includes("foto") || val.includes("bukti") || val.includes("struk"))) map.nota = colNum;
       });
 
       if (map.nota && (map.tanggal || map.keterangan)) {
+        const notaEnd = map.nominal && map.nominal > map.nota + 2 ? map.nominal - 2 : map.nota;
         return {
           startRow: r + 1,
           columns: {
@@ -755,7 +756,8 @@
             keterangan: map.keterangan || fallback.columns.keterangan,
             nominal: map.nominal || fallback.columns.nominal,
             jumlahOrang: map.jumlahOrang || fallback.columns.jumlahOrang,
-            nota: map.nota
+            nota: map.nota,
+            notaEnd
           }
         };
       }
@@ -819,42 +821,51 @@
         throw new Error(`Sheet "${CFG.EXCEL.mainSheetName}" tidak ditemukan di template.xlsx`);
       }
 
-      // Update tanggal dokumen di sel F8 sesuai periode
-      const docDate = new Date(parseInt(year, 10), parseInt(monthNum, 10), 0); // Tanggal akhir bulan periode
-      const cellF8 = mainSheet.getCell(CFG.EXCEL.dateCell);
-      cellF8.value = docDate;
-      if (!cellF8.numFmt) {
-        cellF8.numFmt = "dd mmmm yyyy";
-      }
+      // Update tanggal dokumen di sel F9 (sesuai template ": DD Bulan YYYY")
+      const dateCell = mainSheet.getCell(CFG.EXCEL.dateCell || "F9");
+      dateCell.value = `: 01 ${monthName} ${year}`;
 
-      const startRow = CFG.EXCEL.startRow; // baris 14
+      const startRow = CFG.EXCEL.startRow || 15; // Baris data mulai baris 15 (13-14 adalah header)
       const templateStyleRow = mainSheet.getRow(startRow);
 
-      // Cek apakah ada baris Total/Jumlah di bawah baris 14 yang perlu digeser jika transaksi banyak
+      // Cari baris Total / Jumlah Total Rp. di bawah startRow
       let footerRowIdx = null;
       for (let r = startRow + 1; r <= mainSheet.rowCount; r++) {
         const row = mainSheet.getRow(r);
-        const rowText = [1, 2, 3, 4, 5].map((c) => String(row.getCell(c).value || "").toLowerCase()).join(" ");
-        if (rowText.includes("total") || rowText.includes("jumlah")) {
+        const rowText = [1, 2, 3, 4, 5, 10].map((c) => String(row.getCell(c).value || "").toLowerCase()).join(" ");
+        if (rowText.includes("jumlah total") || rowText.includes("total")) {
           footerRowIdx = r;
           break;
         }
       }
-      if (footerRowIdx && startRow + transactions.length - 1 >= footerRowIdx) {
-        const extraRows = startRow + transactions.length - footerRowIdx + 1;
-        mainSheet.spliceRows(footerRowIdx, 0, ...Array.from({ length: extraRows }, () => []));
+
+      // Bersihkan sisa nilai lama pada baris template sebelum mengisi data baru
+      const clearEndRow = footerRowIdx ? footerRowIdx - 1 : startRow + 13;
+      const colsToCopy = ["D", "E", "G", "H", "I", "J", "K", "L", "M"];
+      for (let r = startRow; r <= clearEndRow; r++) {
+        colsToCopy.forEach((colLetter) => {
+          mainSheet.getCell(`${colLetter}${r}`).value = null;
+        });
       }
 
-      const colsToCopy = ["D", "E", "G", "H", "I", "J", "K", "L", "M"];
+      // Sisipkan baris tambahan di atas baris Total jika transaksi melebihi kapasitas template
+      if (footerRowIdx && startRow + transactions.length - 1 >= footerRowIdx) {
+        const extraRows = startRow + transactions.length - footerRowIdx;
+        mainSheet.spliceRows(footerRowIdx, 0, ...Array.from({ length: extraRows }, () => []));
+        footerRowIdx += extraRows;
+      }
+
+      let grandTotalNominal = 0;
 
       transactions.forEach((tx, idx) => {
         const rowNum = startRow + idx;
         const row = mainSheet.getRow(rowNum);
         const jmlOrang = Math.max(1, Number(tx.jumlahOrang || 1));
         const nominal = Number(tx.nominal || 0);
-        const hargaSatuan = Math.round(nominal / jmlOrang);
+        const hargaSatuan = nominal / jmlOrang;
+        grandTotalNominal += nominal;
 
-        // Salin styling dari baris template 14 jika baris target belum terformat
+        // Salin styling & merge E:F dari baris template 15 jika baris tambahan belum terformat
         if (idx > 0) {
           colsToCopy.forEach((colLetter) => {
             const dest = mainSheet.getCell(`${colLetter}${rowNum}`);
@@ -862,6 +873,11 @@
               cloneCellStyle(templateStyleRow.getCell(colLetter), dest);
             }
           });
+          try {
+            mainSheet.mergeCells(`E${rowNum}:F${rowNum}`);
+          } catch (_) {
+            // Sudah ter-merge di template
+          }
         }
 
         // Parse tanggal ke JS Date object agar rapi di Excel
@@ -874,10 +890,10 @@
         row.getCell("G").value = "Orang";
         row.getCell("H").value = jmlOrang;
         row.getCell("I").value = hargaSatuan;
-        row.getCell("J").value = nominal;
+        row.getCell("J").value = { formula: `H${rowNum}*I${rowNum}`, result: nominal };
         row.getCell("K").value = 0;
         row.getCell("L").value = 0;
-        row.getCell("M").value = nominal;
+        row.getCell("M").value = { formula: `J${rowNum}+K${rowNum}-L${rowNum}`, result: nominal };
 
         ["I", "J", "K", "L", "M"].forEach((c) => {
           if (!row.getCell(c).numFmt) row.getCell(c).numFmt = "#,##0";
@@ -885,18 +901,45 @@
         row.commit();
       });
 
+      // Update formula Jumlah Total Rp. & Kurang/Lebih Bayar pada baris footer jika ditemukan
+      if (footerRowIdx) {
+        const lastDataRow = Math.max(startRow, startRow + transactions.length - 1);
+        mainSheet.getCell(`M${footerRowIdx}`).value = {
+          formula: `SUM(M${startRow}:M${lastDataRow})`,
+          result: grandTotalNominal
+        };
+        const kasBonVal = Number(mainSheet.getCell(`M${footerRowIdx + 1}`).value || 0);
+        mainSheet.getCell(`M${footerRowIdx + 2}`).value = {
+          formula: `M${footerRowIdx + 1}-M${footerRowIdx}`,
+          result: kasBonVal - grandTotalNominal
+        };
+      }
+
       // 4. Isi sheet Lampiran Nota
       const lampiranSheet = workbook.getWorksheet(CFG.EXCEL.lampiranSheetName);
       if (!lampiranSheet) {
         throw new Error(`Sheet "${CFG.EXCEL.lampiranSheetName}" tidak ditemukan di template.xlsx`);
       }
 
+      // Update judul periode di A1
+      const titleCell = lampiranSheet.getCell("A1");
+      titleCell.value = `Lampiran Nota Dana LPJ dan Dana Sharing Bulan ${monthName} ${year}`;
+
       const layout = detectLampiranLayout(lampiranSheet);
       const colMap = layout.columns;
-      const notaCol = lampiranSheet.getColumn(colMap.nota);
-      if (!notaCol.width || notaCol.width < 34) {
-        notaCol.width = 36;
+      if (!colMap.notaEnd || colMap.notaEnd === colMap.nota) {
+        const notaCol = lampiranSheet.getColumn(colMap.nota);
+        if (!notaCol.width || notaCol.width < 34) {
+          notaCol.width = 36;
+        }
       }
+
+      const thinBorder = {
+        top: { style: "thin", color: { argb: "FFCBD5E1" } },
+        left: { style: "thin", color: { argb: "FFCBD5E1" } },
+        bottom: { style: "thin", color: { argb: "FFCBD5E1" } },
+        right: { style: "thin", color: { argb: "FFCBD5E1" } }
+      };
 
       for (let i = 0; i < transactions.length; i++) {
         const tx = transactions[i];
@@ -912,8 +955,25 @@
         row.getCell(colMap.nominal).numFmt = "#,##0";
         row.getCell(colMap.jumlahOrang).value = jmlOrang;
 
-        row.alignment = { vertical: "middle", wrapText: true };
-        row.height = 165; // ~220px agar foto nota tajam & tidak bertumpuk
+        if (colMap.notaEnd && colMap.notaEnd > colMap.nota) {
+          try {
+            lampiranSheet.mergeCells(rowNum, colMap.nota, rowNum, colMap.notaEnd);
+          } catch (_) {
+            // Abaikan jika sudah ter-merge
+          }
+        }
+
+        [colMap.no, colMap.tanggal, colMap.keterangan, colMap.nota, colMap.nominal, colMap.jumlahOrang].forEach((cIdx) => {
+          const cell = row.getCell(cIdx);
+          cell.border = thinBorder;
+          cell.alignment = {
+            vertical: "middle",
+            horizontal: cIdx === colMap.no || cIdx === colMap.jumlahOrang ? "center" : cIdx === colMap.nominal ? "right" : "left",
+            wrapText: true
+          };
+        });
+
+        row.height = 170; // ~226px agar foto nota tajam & tidak bertumpuk
         row.commit();
 
         if (tx.notaBase64) {
@@ -924,8 +984,8 @@
           const ext = cleanDataUrl.includes("image/png") ? "png" : "jpeg";
 
           const natural = await getImageNaturalSize(cleanDataUrl);
-          const maxBoxW = 230;
-          const maxBoxH = 195;
+          const maxBoxW = 240;
+          const maxBoxH = 205;
           const scale = Math.min(maxBoxW / natural.width, maxBoxH / natural.height, 1);
           const drawW = Math.round(natural.width * scale);
           const drawH = Math.round(natural.height * scale);
@@ -937,7 +997,7 @@
 
           // Anchor 0-based (kolom nota dan baris data) dengan padding kecil
           lampiranSheet.addImage(imageId, {
-            tl: { col: colMap.nota - 1 + 0.08, row: rowNum - 1 + 0.08 },
+            tl: { col: colMap.nota - 1 + 0.15, row: rowNum - 1 + 0.08 },
             ext: { width: drawW, height: drawH },
             editAs: "oneCell"
           });

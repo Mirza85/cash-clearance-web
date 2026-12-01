@@ -38,22 +38,23 @@ window.APP_CONFIG = {
     mimeType: "image/jpeg"
   },
 
-  // Konfigurasi pemetaan sheet ExcelJS
+  // Konfigurasi pemetaan sheet ExcelJS (sesuai template.xlsx)
   EXCEL: {
     mainSheetName: "FM Cash Clearance",
-    dateCell: "F8",
-    startRow: 14,
+    dateCell: "F9",
+    startRow: 15,
     lampiranSheetName: "Lampiran Nota",
     // Fallback kolom Lampiran Nota jika header tidak terdeteksi otomatis dari template.xlsx
     lampiranFallback: {
-      startRow: 5,
+      startRow: 4,
       columns: {
         no: 1,          // A
         tanggal: 2,     // B
         keterangan: 3,  // C
-        nominal: 4,     // D
-        jumlahOrang: 5, // E
-        nota: 6         // F
+        nota: 4,        // D (merged D:O)
+        notaEnd: 15,    // O
+        nominal: 17,    // Q
+        jumlahOrang: 18 // R
       }
     }
   }
