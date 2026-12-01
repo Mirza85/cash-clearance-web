@@ -365,6 +365,7 @@
       mode: "mock",
       bulan,
       availableMonths,
+      budget,
       summary: {
         totalJatah,
         totalTerpakai,
@@ -442,6 +443,81 @@
         status: "success",
         message: `Backup simulasi berhasil (${payload.fileName})`,
         fileUrl: "#"
+      };
+    },
+
+    async verifyAdmin(payload) {
+      await new Promise((r) => setTimeout(r, 150));
+      if (String(payload.pin || payload.adminPin || "") !== "admin123") {
+        throw new Error("PIN Admin salah (Mode Demo default: admin123).");
+      }
+      return { status: "success", role: "admin", message: "Login Admin berhasil (Mode Demo)." };
+    },
+
+    async updateTransaction(payload) {
+      if (String(payload.adminPin || "") !== "admin123") {
+        throw new Error("Akses ditolak: PIN Admin tidak valid.");
+      }
+      await new Promise((r) => setTimeout(r, 300));
+      const idx = memoryState.transactions.findIndex((t) => t.id === payload.id);
+      if (idx === -1) throw new Error("Transaksi tidak ditemukan.");
+
+      const existing = memoryState.transactions[idx];
+      const updated = {
+        ...existing,
+        tanggal: payload.tanggal,
+        bulan: payload.tanggal.slice(0, 7),
+        keterangan: payload.keterangan,
+        pj: payload.pj,
+        kategori: payload.kategori,
+        jumlahOrang: Number(payload.jumlahOrang || 1),
+        nominal: Number(payload.nominal || 0),
+        notaBase64: payload.imageBase64 ? payload.imageBase64 : existing.notaBase64,
+        timestamp: new Date().toISOString()
+      };
+      memoryState.transactions[idx] = updated;
+      saveState(memoryState);
+      return {
+        status: "success",
+        message: "Transaksi diperbarui (Mode Demo Lokal).",
+        data: updated
+      };
+    },
+
+    async deleteTransaction(payload) {
+      if (String(payload.adminPin || "") !== "admin123") {
+        throw new Error("Akses ditolak: PIN Admin tidak valid.");
+      }
+      await new Promise((r) => setTimeout(r, 250));
+      const before = memoryState.transactions.length;
+      memoryState.transactions = memoryState.transactions.filter((t) => t.id !== payload.id);
+      if (memoryState.transactions.length === before) {
+        throw new Error("Transaksi tidak ditemukan.");
+      }
+      saveState(memoryState);
+      return {
+        status: "success",
+        message: "Transaksi berhasil dihapus (Mode Demo Lokal)."
+      };
+    },
+
+    async saveBudget(payload) {
+      if (String(payload.adminPin || "") !== "admin123") {
+        throw new Error("Akses ditolak: PIN Admin tidak valid.");
+      }
+      await new Promise((r) => setTimeout(r, 250));
+      memoryState.jatahBulanan[payload.bulan] = {
+        Gizidat: Number(payload.Gizidat || 0),
+        Zymuno: Number(payload.Zymuno || 0),
+        Admin: Number(payload.Admin || 0),
+        CS: Number(payload.CS || 0),
+        Leader: Number(payload.Leader || 0),
+        "Dana Cadangan": Number(payload["Dana Cadangan"] || 0)
+      };
+      saveState(memoryState);
+      return {
+        status: "success",
+        message: `Jatah dana periode ${payload.bulan} tersimpan (Mode Demo Lokal).`
       };
     }
   };

@@ -44,10 +44,11 @@ Selama `APPS_SCRIPT_URL` di `config.js` masih kosong (`""`), aplikasi otomatis b
 2. **Pasang Script `backend/Code.gs`:**
    - Dari Google Spreadsheet, buka menu **Extensions > Apps Script**.
    - Hapus isi default, lalu tempel seluruh isi file `backend/Code.gs`.
-   - Isi 3 konstanta di bagian atas `Code.gs`:
+   - Isi konstanta di bagian atas `Code.gs`:
      - `SPREADSHEET_ID`
      - `FOLDER_ID_NOTA`
      - `FOLDER_ID_EXCEL`
+     - `ADMIN_PIN` *(default `"admin123"` — ganti dengan PIN/password rahasia Admin Anda)*
 3. **Buat Sheet Otomatis:**
    - Di editor Apps Script, pilih fungsi `setupInitialSheets` pada dropdown toolbar lalu klik **Run**.
    - Berikan izin akses (Authorize) saat diminta.
@@ -81,3 +82,16 @@ Selama `APPS_SCRIPT_URL` di `config.js` masih kosong (`""`), aplikasi otomatis b
    - **Build command:** *(kosongkan)*
    - **Build output directory:** `/` (root)
 3. Klik **Save and Deploy**.
+
+---
+
+## 4. Hak Akses Role (Member vs Admin)
+
+- **Member (default saat web dibuka):**
+  - Melihat **Info Dana (Dashboard)** & tombol **Lihat Nota**.
+  - Mengisi form **Input Pengajuan**.
+- **Admin (klik "Masuk Mode Admin" & masukkan `ADMIN_PIN`):**
+  - Seluruh akses **Member** ditambah:
+  - Tombol **Atur Jatah Dana** langsung dari Dashboard (menyimpan ke sheet `Jatah_Bulanan`).
+  - Tombol **Edit** & **Hapus** pada setiap baris transaksi (termasuk ganti/hapus foto nota di Google Drive).
+  - Menu **Download Laporan Excel** & Backup ke Google Drive.
