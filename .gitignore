@@ -1,0 +1,22 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Dependencies & Build (jika pakai tools lokal seperti npx serve)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Temporary / Backup files
+*.tmp
+*.bak
+~$*.xlsx
