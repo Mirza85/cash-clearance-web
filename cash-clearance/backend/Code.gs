@@ -1,0 +1,499 @@
+/**
+ * ============================================================================
+ * BACKEND GOOGLE APPS SCRIPT — Cash Clearance & Dana Sharing
+ * ============================================================================
+ * Deploy sebagai Web App:
+ *   - Execute as: Me (akun pemilik Spreadsheet & Drive)
+ *   - Who has access: Anyone
+ *
+ * Jangan lupa jalankan fungsi setupInitialSheets() sekali dari editor Apps Script
+ * untuk membuat sheet "Transaksi" dan "Jatah_Bulanan" secara otomatis.
+ */
+
+// ==================== KONFIGURASI UTAMA ====================
+const SPREADSHEET_ID = "ISI_ID_SPREADSHEET_ANDA_DI_SINI";
+const FOLDER_ID_NOTA = "ISI_ID_FOLDER_DRIVE_NOTA_DI_SINI";
+const FOLDER_ID_EXCEL = "ISI_ID_FOLDER_DRIVE_ARSIP_EXCEL_DI_SINI";
+
+const SHEET_TRANSAKSI = "Transaksi";
+const SHEET_JATAH = "Jatah_Bulanan";
+
+const PJ_CONFIG = [
+  { name: "Anjas", defaultCategory: "Gizidat", role: "Tim Gizidat" },
+  { name: "Arip", defaultCategory: "Gizidat", role: "Tim Gizidat" },
+  { name: "Mirza", defaultCategory: "Zymuno", role: "Tim Zymuno" },
+  { name: "Yoga", defaultCategory: "Zymuno", role: "Tim Zymuno" },
+  { name: "Veni", defaultCategory: "Admin", role: "Admin Operasional" },
+  { name: "Mia", defaultCategory: "CS", role: "Customer Service" }
+];
+
+const CATEGORIES_CONFIG = [
+  { key: "Gizidat", subtitle: "PJ: Anjas + Arip", color: "emerald" },
+  { key: "Zymuno", subtitle: "PJ: Mirza + Yoga", color: "blue" },
+  { key: "Admin", subtitle: "PJ: Veni", color: "violet" },
+  { key: "CS", subtitle: "PJ: Mia", color: "cyan" },
+  { key: "Leader", subtitle: "Kategori Khusus Leader", color: "amber" },
+  { key: "Dana Cadangan", subtitle: "Alokasi Dana Cadangan", color: "slate" }
+];
+
+// ==================== SETUP AWAL SHEET ====================
+/**
+ * Jalankan fungsi ini secara manual satu kali dari Apps Script Editor
+ * untuk membuat sheet Transaksi & Jatah_Bulanan beserta header dan contoh data.
+ */
+function setupInitialSheets() {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+
+  // 1. Sheet Transaksi
+  let txSheet = ss.getSheetByName(SHEET_TRANSAKSI);
+  if (!txSheet) {
+    txSheet = ss.insertSheet(SHEET_TRANSAKSI);
+  }
+  if (txSheet.getLastRow() === 0) {
+    const txHeaders = [
+      "ID",
+      "Tanggal",
+      "Bulan",
+      "Keterangan",
+      "PJ",
+      "Kategori",
+      "Jumlah_Orang",
+      "Nominal",
+      "File_ID_Nota",
+      "Link_Nota",
+      "Timestamp"
+    ];
+    txSheet.getRange(1, 1, 1, txHeaders.length).setValues([txHeaders]);
+    txSheet.getRange(1, 1, 1, txHeaders.length)
+      .setFontWeight("bold")
+      .setBackground("#0f172a")
+      .setFontColor("#ffffff");
+    txSheet.setFrozenRows(1);
+    // Pastikan kolom Bulan diformat sebagai Plain Text agar "YYYY-MM" tidak berubah jadi Date
+    txSheet.getRange("C:C").setNumberFormat("@");
+  }
+
+  // 2. Sheet Jatah_Bulanan
+  let jatahSheet = ss.getSheetByName(SHEET_JATAH);
+  if (!jatahSheet) {
+    jatahSheet = ss.insertSheet(SHEET_JATAH);
+  }
+  if (jatahSheet.getLastRow() === 0) {
+    const jatahHeaders = [
+      "Bulan",
+      "Gizidat",
+      "Zymuno",
+      "Admin",
+      "CS",
+      "Leader",
+      "Dana_Cadangan"
+    ];
+    jatahSheet.getRange(1, 1, 1, jatahHeaders.length).setValues([jatahHeaders]);
+    jatahSheet.getRange(1, 1, 1, jatahHeaders.length)
+      .setFontWeight("bold")
+      .setBackground("#065f46")
+      .setFontColor("#ffffff");
+    jatahSheet.setFrozenRows(1);
+    jatahSheet.getRange("A:A").setNumberFormat("@");
+
+    const currentMonth = Utilities.formatDate(
+      new Date(),
+      Session.getScriptTimeZone(),
+      "yyyy-MM"
+    );
+    jatahSheet.appendRow([
+      currentMonth,
+      4000000,
+      4000000,
+      1500000,
+      1500000,
+      2000000,
+      2000000
+    ]);
+  }
+}
+
+// ==================== HTTP ENTRYPOINTS ====================
+function doGet(e) {
+  try {
+    const params = (e && e.parameter) || {};
+    const action = params.action || "getDashboard";
+
+    if (action === "getDashboard") {
+      return jsonResponse(handleGetDashboard(params.bulan));
+    }
+    if (action === "getExportData") {
+      return jsonResponse(handleGetExportData(params.bulan));
+    }
+    if (action === "getReceiptImage") {
+      return jsonResponse(handleGetReceiptImage(params.fileId));
+    }
+
+    return jsonResponse({ status: "error", message: "Action GET tidak dikenali: " + action });
+  } catch (err) {
+    return jsonResponse({ status: "error", message: err.message || String(err) });
+  }
+}
+
+function doPost(e) {
+  try {
+    const rawBody = (e && e.postData && e.postData.contents) || "{}";
+    const payload = JSON.parse(rawBody);
+    const action = payload.action || "";
+
+    if (action === "addTransaction") {
+      return jsonResponse(handleAddTransaction(payload));
+    }
+    if (action === "backupExcel") {
+      return jsonResponse(handleBackupExcel(payload));
+    }
+    if (action === "getDashboard") {
+      return jsonResponse(handleGetDashboard(payload.bulan));
+    }
+    if (action === "getExportData") {
+      return jsonResponse(handleGetExportData(payload.bulan));
+    }
+
+    return jsonResponse({ status: "error", message: "Action POST tidak dikenali: " + action });
+  } catch (err) {
+    return jsonResponse({ status: "error", message: err.message || String(err) });
+  }
+}
+
+function jsonResponse(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// ==================== HELPER NORMALISASI DATA ====================
+function normalizeDateStr(val) {
+  if (!val) return "";
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone(), "yyyy-MM-dd");
+  }
+  return String(val).trim().slice(0, 10);
+}
+
+function normalizeMonthStr(val) {
+  if (!val) return "";
+  if (val instanceof Date) {
+    return Utilities.formatDate(val, Session.getScriptTimeZone(), "yyyy-MM");
+  }
+  const str = String(val).trim();
+  if (/^\d{4}-\d{2}/.test(str)) return str.slice(0, 7);
+  return str;
+}
+
+function getAllTransactions(ss) {
+  const sheet = ss.getSheetByName(SHEET_TRANSAKSI);
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+
+  const values = sheet.getDataRange().getValues();
+  const rows = [];
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    if (!r[0] && !r[3]) continue;
+    const tanggal = normalizeDateStr(r[1]);
+    const bulan = normalizeMonthStr(r[2]) || (tanggal ? tanggal.slice(0, 7) : "");
+    rows.push({
+      id: String(r[0] || ""),
+      tanggal: tanggal,
+      bulan: bulan,
+      keterangan: String(r[3] || ""),
+      pj: String(r[4] || ""),
+      kategori: String(r[5] || ""),
+      jumlahOrang: Number(r[6] || 1),
+      nominal: Number(r[7] || 0),
+      fileIdNota: String(r[8] || ""),
+      linkNota: String(r[9] || ""),
+      timestamp: r[10] ? String(r[10]) : ""
+    });
+  }
+  return rows;
+}
+
+function getBudgetMap(ss) {
+  const sheet = ss.getSheetByName(SHEET_JATAH);
+  const map = {};
+  if (!sheet || sheet.getLastRow() <= 1) return map;
+
+  const values = sheet.getDataRange().getValues();
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    const bulan = normalizeMonthStr(r[0]);
+    if (!bulan) continue;
+    map[bulan] = {
+      Gizidat: Number(r[1] || 0),
+      Zymuno: Number(r[2] || 0),
+      Admin: Number(r[3] || 0),
+      CS: Number(r[4] || 0),
+      Leader: Number(r[5] || 0),
+      "Dana Cadangan": Number(r[6] || 0)
+    };
+  }
+  return map;
+}
+
+// ==================== HANDLER: DASHBOARD ====================
+function handleGetDashboard(requestedBulan) {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const currentMonth = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM");
+  const bulan = normalizeMonthStr(requestedBulan) || currentMonth;
+
+  const allTx = getAllTransactions(ss);
+  const budgetMap = getBudgetMap(ss);
+
+  const budget = budgetMap[bulan] || {
+    Gizidat: 0,
+    Zymuno: 0,
+    Admin: 0,
+    CS: 0,
+    Leader: 0,
+    "Dana Cadangan": 0
+  };
+
+  const txMonth = allTx
+    .filter((t) => t.bulan === bulan)
+    .sort((a, b) => (a.tanggal < b.tanggal ? 1 : -1));
+
+  const divisiMap = {};
+  CATEGORIES_CONFIG.forEach((c) => {
+    const jatah = Number(budget[c.key] || 0);
+    divisiMap[c.key] = {
+      kategori: c.key,
+      subtitle: c.subtitle,
+      color: c.color,
+      jatah: jatah,
+      terpakai: 0,
+      sisa: jatah,
+      jumlahTransaksi: 0
+    };
+  });
+
+  const pjMap = {};
+  PJ_CONFIG.forEach((p) => {
+    pjMap[p.name] = {
+      pj: p.name,
+      role: p.role,
+      defaultCategory: p.defaultCategory,
+      totalPengeluaran: 0,
+      jumlahTransaksi: 0
+    };
+  });
+
+  let totalTerpakai = 0;
+  txMonth.forEach((t) => {
+    const nom = Number(t.nominal || 0);
+    totalTerpakai += nom;
+
+    if (divisiMap[t.kategori]) {
+      divisiMap[t.kategori].terpakai += nom;
+      divisiMap[t.kategori].jumlahTransaksi += 1;
+    }
+    if (pjMap[t.pj]) {
+      pjMap[t.pj].totalPengeluaran += nom;
+      pjMap[t.pj].jumlahTransaksi += 1;
+    }
+  });
+
+  const byDivisi = Object.keys(divisiMap).map((k) => {
+    const d = divisiMap[k];
+    d.sisa = d.jatah - d.terpakai;
+    return d;
+  });
+
+  const totalJatah = byDivisi.reduce((acc, d) => acc + d.jatah, 0);
+  const monthSet = {};
+  monthSet[currentMonth] = true;
+  Object.keys(budgetMap).forEach((m) => (monthSet[m] = true));
+  allTx.forEach((t) => {
+    if (t.bulan) monthSet[t.bulan] = true;
+  });
+
+  const availableMonths = Object.keys(monthSet).sort().reverse();
+
+  return {
+    status: "success",
+    mode: "live",
+    bulan: bulan,
+    availableMonths: availableMonths,
+    summary: {
+      totalJatah: totalJatah,
+      totalTerpakai: totalTerpakai,
+      sisaDana: totalJatah - totalTerpakai,
+      persentasePemakaian: totalJatah > 0 ? Number(((totalTerpakai / totalJatah) * 100).toFixed(1)) : 0
+    },
+    byDivisi: byDivisi,
+    byPJ: Object.keys(pjMap).map((k) => pjMap[k]),
+    transactions: txMonth
+  };
+}
+
+// ==================== HANDLER: ADD TRANSACTION ====================
+function handleAddTransaction(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+
+  try {
+    const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    let txSheet = ss.getSheetByName(SHEET_TRANSAKSI);
+    if (!txSheet) {
+      setupInitialSheets();
+      txSheet = ss.getSheetByName(SHEET_TRANSAKSI);
+    }
+
+    const tanggal = normalizeDateStr(payload.tanggal);
+    const bulan = tanggal ? tanggal.slice(0, 7) : "";
+    const keterangan = String(payload.keterangan || "").trim();
+    const pj = String(payload.pj || "").trim();
+    const kategori = String(payload.kategori || "").trim();
+    const jumlahOrang = Math.max(1, Number(payload.jumlahOrang || 1));
+    const nominal = Number(payload.nominal || 0);
+
+    if (!tanggal || !keterangan || !pj || !kategori || nominal <= 0) {
+      throw new Error("Data transaksi tidak lengkap atau nominal <= 0.");
+    }
+
+    let fileIdNota = "";
+    let linkNota = "";
+
+    if (payload.imageBase64) {
+      const folderNota = DriveApp.getFolderById(FOLDER_ID_NOTA);
+      const rawData = String(payload.imageBase64);
+      const base64Part = rawData.indexOf(",") >= 0 ? rawData.split(",")[1] : rawData;
+      const mimeType = payload.mimeType || "image/jpeg";
+      const fileName = payload.fileName || ("Nota_" + tanggal + "_" + pj + "_" + Date.now() + ".jpg");
+
+      const bytes = Utilities.base64Decode(base64Part);
+      const blob = Utilities.newBlob(bytes, mimeType, fileName);
+      const file = folderNota.createFile(blob);
+
+      fileIdNota = file.getId();
+      linkNota = file.getUrl();
+    }
+
+    const id = "TRX-" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyMMddHHmmss");
+    const timestamp = new Date().toISOString();
+
+    txSheet.appendRow([
+      id,
+      tanggal,
+      bulan,
+      keterangan,
+      pj,
+      kategori,
+      jumlahOrang,
+      nominal,
+      fileIdNota,
+      linkNota,
+      timestamp
+    ]);
+
+    return {
+      status: "success",
+      message: "Pengajuan & foto nota berhasil disimpan ke Google Drive!",
+      data: {
+        id: id,
+        tanggal: tanggal,
+        bulan: bulan,
+        keterangan: keterangan,
+        pj: pj,
+        kategori: kategori,
+        jumlahOrang: jumlahOrang,
+        nominal: nominal,
+        fileIdNota: fileIdNota,
+        linkNota: linkNota,
+        timestamp: timestamp
+      }
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ==================== HANDLER: GET RECEIPT IMAGE ====================
+function handleGetReceiptImage(fileId) {
+  if (!fileId) throw new Error("fileId wajib diisi.");
+  const file = DriveApp.getFileById(fileId);
+  const blob = file.getBlob();
+  return {
+    status: "success",
+    fileId: fileId,
+    mimeType: blob.getContentType() || "image/jpeg",
+    base64: Utilities.base64Encode(blob.getBytes())
+  };
+}
+
+// ==================== HANDLER: GET EXPORT DATA ====================
+function handleGetExportData(requestedBulan) {
+  const ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  const currentMonth = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM");
+  const bulan = normalizeMonthStr(requestedBulan) || currentMonth;
+
+  const txMonth = getAllTransactions(ss)
+    .filter((t) => t.bulan === bulan)
+    .sort((a, b) => (a.tanggal > b.tanggal ? 1 : -1));
+
+  const enriched = txMonth.map((t) => {
+    let notaBase64 = "";
+    let notaMimeType = "image/jpeg";
+    if (t.fileIdNota) {
+      try {
+        const file = DriveApp.getFileById(t.fileIdNota);
+        const blob = file.getBlob();
+        notaMimeType = blob.getContentType() || "image/jpeg";
+        notaBase64 = Utilities.base64Encode(blob.getBytes());
+      } catch (e) {
+        // Jika file tidak ditemukan / terhapus di Drive, lanjutkan tanpa menghentikan export
+        notaBase64 = "";
+      }
+    }
+    return {
+      id: t.id,
+      tanggal: t.tanggal,
+      bulan: t.bulan,
+      keterangan: t.keterangan,
+      pj: t.pj,
+      kategori: t.kategori,
+      jumlahOrang: t.jumlahOrang,
+      nominal: t.nominal,
+      fileIdNota: t.fileIdNota,
+      linkNota: t.linkNota,
+      notaBase64: notaBase64,
+      notaMimeType: notaMimeType
+    };
+  });
+
+  return {
+    status: "success",
+    bulan: bulan,
+    transactions: enriched
+  };
+}
+
+// ==================== HANDLER: BACKUP EXCEL KE DRIVE ====================
+function handleBackupExcel(payload) {
+  if (!payload.fileBase64 || !payload.fileName) {
+    throw new Error("Data fileBase64 atau fileName tidak ditemukan.");
+  }
+
+  const folderExcel = DriveApp.getFolderById(FOLDER_ID_EXCEL);
+  const raw = String(payload.fileBase64);
+  const base64Part = raw.indexOf(",") >= 0 ? raw.split(",")[1] : raw;
+  const bytes = Utilities.base64Decode(base64Part);
+
+  const blob = Utilities.newBlob(
+    bytes,
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    payload.fileName
+  );
+  const savedFile = folderExcel.createFile(blob);
+
+  return {
+    status: "success",
+    message: "Backup Excel otomatis tersimpan ke Google Drive (" + payload.fileName + ").",
+    fileId: savedFile.getId(),
+    fileUrl: savedFile.getUrl()
+  };
+}
