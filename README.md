@@ -94,4 +94,5 @@ Selama `APPS_SCRIPT_URL` di `config.js` masih kosong (`""`), aplikasi otomatis b
   - Seluruh akses **Member** ditambah:
   - Tombol **Atur Jatah Dana** langsung dari Dashboard (menyimpan ke sheet `Jatah_Bulanan`).
   - Tombol **Edit** & **Hapus** pada setiap baris transaksi (termasuk ganti/hapus foto nota di Google Drive).
+  - Tombol **Ganti PIN Admin** langsung dari web (tersimpan di `PropertiesService` Apps Script tanpa perlu Kelola Deployment ulang).
   - Menu **Download Laporan Excel** & Backup ke Google Drive.

@@ -448,14 +448,31 @@
 
     async verifyAdmin(payload) {
       await new Promise((r) => setTimeout(r, 150));
-      if (String(payload.pin || payload.adminPin || "") !== "admin123") {
-        throw new Error("PIN Admin salah (Mode Demo default: admin123).");
+      const activePin = memoryState.adminPin || "admin123";
+      if (String(payload.pin || payload.adminPin || "") !== activePin) {
+        throw new Error("PIN Admin salah.");
       }
       return { status: "success", role: "admin", message: "Login Admin berhasil (Mode Demo)." };
     },
 
+    async changeAdminPin(payload) {
+      await new Promise((r) => setTimeout(r, 150));
+      const activePin = memoryState.adminPin || "admin123";
+      if (String(payload.currentPin || payload.adminPin || "") !== activePin) {
+        throw new Error("PIN Admin saat ini salah.");
+      }
+      const newPin = String(payload.newPin || "").trim();
+      if (newPin.length < 4) {
+        throw new Error("PIN Admin baru minimal 4 karakter.");
+      }
+      memoryState.adminPin = newPin;
+      saveState(memoryState);
+      return { status: "success", message: "PIN Admin berhasil diperbarui (Mode Demo)." };
+    },
+
     async updateTransaction(payload) {
-      if (String(payload.adminPin || "") !== "admin123") {
+      const activePin = memoryState.adminPin || "admin123";
+      if (String(payload.adminPin || "") !== activePin) {
         throw new Error("Akses ditolak: PIN Admin tidak valid.");
       }
       await new Promise((r) => setTimeout(r, 300));
@@ -485,7 +502,8 @@
     },
 
     async deleteTransaction(payload) {
-      if (String(payload.adminPin || "") !== "admin123") {
+      const activePin = memoryState.adminPin || "admin123";
+      if (String(payload.adminPin || "") !== activePin) {
         throw new Error("Akses ditolak: PIN Admin tidak valid.");
       }
       await new Promise((r) => setTimeout(r, 250));
@@ -502,7 +520,8 @@
     },
 
     async saveBudget(payload) {
-      if (String(payload.adminPin || "") !== "admin123") {
+      const activePin = memoryState.adminPin || "admin123";
+      if (String(payload.adminPin || "") !== activePin) {
         throw new Error("Akses ditolak: PIN Admin tidak valid.");
       }
       await new Promise((r) => setTimeout(r, 250));

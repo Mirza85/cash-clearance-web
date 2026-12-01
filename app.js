@@ -161,6 +161,7 @@
       if (action === "addTransaction") return window.MockAPI.addTransaction(payload);
       if (action === "backupExcel") return window.MockAPI.backupExcel(payload);
       if (action === "verifyAdmin") return window.MockAPI.verifyAdmin(payload);
+      if (action === "changeAdminPin") return window.MockAPI.changeAdminPin(payload);
       if (action === "updateTransaction") return window.MockAPI.updateTransaction(payload);
       if (action === "deleteTransaction") return window.MockAPI.deleteTransaction(payload);
       if (action === "saveBudget") return window.MockAPI.saveBudget(payload);
@@ -283,6 +284,59 @@
     } finally {
       btn.disabled = false;
       btn.textContent = "Verifikasi & Masuk Admin";
+    }
+  }
+
+  function openChangePinModal() {
+    if (!isAdmin()) {
+      openAdminLoginModal();
+      return;
+    }
+    document.getElementById("form-change-pin").reset();
+    const modal = document.getElementById("modal-change-pin");
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+    setTimeout(() => document.getElementById("input-current-pin").focus(), 50);
+  }
+
+  function closeChangePinModal() {
+    const modal = document.getElementById("modal-change-pin");
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+  }
+
+  async function handleChangePinSubmit(e) {
+    e.preventDefault();
+    if (!isAdmin()) return;
+
+    const currentPin = document.getElementById("input-current-pin").value;
+    const newPin = document.getElementById("input-new-pin").value.trim();
+    const confirmPin = document.getElementById("input-confirm-pin").value.trim();
+
+    if (newPin.length < 4) {
+      showToast("PIN baru minimal 4 karakter.", "error");
+      return;
+    }
+    if (newPin !== confirmPin) {
+      showToast("Konfirmasi PIN baru tidak cocok.", "error");
+      return;
+    }
+
+    const btn = document.getElementById("btn-submit-change-pin");
+    btn.disabled = true;
+    btn.textContent = "Menyimpan...";
+
+    try {
+      const res = await apiPost("changeAdminPin", { currentPin, newPin });
+      state.adminPin = newPin;
+      try { sessionStorage.setItem(ADMIN_SESSION_KEY, newPin); } catch (_) {}
+      closeChangePinModal();
+      showToast(res.message || "PIN Admin berhasil diganti!", "success");
+    } catch (err) {
+      showToast(err.message || "Gagal mengganti PIN Admin.", "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Simpan PIN Baru";
     }
   }
 
@@ -1443,6 +1497,15 @@
       if (e.target.id === "modal-admin-login") closeAdminLoginModal();
     });
     document.getElementById("form-admin-login").addEventListener("submit", handleAdminLoginSubmit);
+
+    // Ganti PIN Admin (tanpa perlu re-deploy Apps Script)
+    document.getElementById("btn-open-change-pin").addEventListener("click", openChangePinModal);
+    document.getElementById("btn-change-pin-header").addEventListener("click", openChangePinModal);
+    document.getElementById("btn-close-change-pin-modal").addEventListener("click", closeChangePinModal);
+    document.getElementById("modal-change-pin").addEventListener("click", (e) => {
+      if (e.target.id === "modal-change-pin") closeChangePinModal();
+    });
+    document.getElementById("form-change-pin").addEventListener("submit", handleChangePinSubmit);
 
     // Admin: Atur Jatah Dana Bulanan
     document.getElementById("btn-open-budget").addEventListener("click", openBudgetModal);

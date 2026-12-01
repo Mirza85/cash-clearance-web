@@ -146,6 +146,9 @@ function doPost(e) {
       verifyAdminPin(payload.pin || payload.adminPin);
       return jsonResponse({ status: "success", role: "admin", message: "Login Admin berhasil." });
     }
+    if (action === "changeAdminPin") {
+      return jsonResponse(handleChangeAdminPin(payload));
+    }
     if (action === "addTransaction") {
       return jsonResponse(handleAddTransaction(payload));
     }
@@ -346,10 +349,28 @@ function handleGetDashboard(requestedBulan) {
 }
 
 // ==================== HELPER: ADMIN & UPLOAD NOTA ====================
+function getActiveAdminPin() {
+  const saved = PropertiesService.getScriptProperties().getProperty("ADMIN_PIN");
+  return saved ? String(saved) : String(ADMIN_PIN);
+}
+
 function verifyAdminPin(pin) {
-  if (String(pin || "") !== String(ADMIN_PIN)) {
+  if (String(pin || "") !== getActiveAdminPin()) {
     throw new Error("Akses ditolak: PIN Admin salah atau sesi Admin belum aktif.");
   }
+}
+
+function handleChangeAdminPin(payload) {
+  verifyAdminPin(payload.currentPin || payload.adminPin);
+  const newPin = String(payload.newPin || "").trim();
+  if (newPin.length < 4) {
+    throw new Error("PIN/Password Admin baru minimal 4 karakter.");
+  }
+  PropertiesService.getScriptProperties().setProperty("ADMIN_PIN", newPin);
+  return {
+    status: "success",
+    message: "PIN Admin berhasil diubah dan langsung aktif!"
+  };
 }
 
 function saveNotaToDrive(imageBase64, mimeType, fileName) {
