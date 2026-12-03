@@ -25,6 +25,7 @@
     compressedImageMime: "image/jpeg",
     editImageBase64: "",
     pendingDeleteTxId: "",
+    deferredInstallPrompt: null,
     isLoadingDashboard: false,
     isSubmitting: false,
     isExporting: false
@@ -1605,6 +1606,80 @@
 
     // Menu 3: Export Excel
     document.getElementById("btn-download-excel").addEventListener("click", handleExportExcel);
+
+    // PWA Install App (Pintasan Menu Utama HP)
+    document.querySelectorAll(".pwa-install-btn").forEach((btn) => {
+      btn.addEventListener("click", handleInstallAppClick);
+    });
+    document.getElementById("btn-close-install-guide").addEventListener("click", closeInstallGuideModal);
+    document.getElementById("btn-ok-install-guide").addEventListener("click", closeInstallGuideModal);
+    document.getElementById("modal-install-guide").addEventListener("click", (e) => {
+      if (e.target.id === "modal-install-guide") closeInstallGuideModal();
+    });
+  }
+
+  // ==================== PWA INSTALL & SERVICE WORKER ====================
+  function isRunningStandalone() {
+    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  }
+
+  function updateInstallButtonsVisibility() {
+    const hide = isRunningStandalone();
+    document.querySelectorAll(".pwa-install-btn, .pwa-install-wrapper").forEach((el) => {
+      el.classList.toggle("hidden", hide);
+    });
+  }
+
+  function openInstallGuideModal() {
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    document.getElementById("install-guide-ios").classList.toggle("hidden", !isIOS);
+    document.getElementById("install-guide-android").classList.toggle("hidden", isIOS);
+    const modal = document.getElementById("modal-install-guide");
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+  }
+
+  function closeInstallGuideModal() {
+    const modal = document.getElementById("modal-install-guide");
+    modal.classList.add("hidden");
+    modal.classList.remove("flex");
+  }
+
+  async function handleInstallAppClick() {
+    if (state.deferredInstallPrompt) {
+      try {
+        state.deferredInstallPrompt.prompt();
+        const choice = await state.deferredInstallPrompt.userChoice;
+        if (choice && choice.outcome === "accepted") {
+          showToast("Aplikasi sedang dipasang ke layar utama HP!", "success");
+          state.deferredInstallPrompt = null;
+        }
+      } catch (err) {
+        openInstallGuideModal();
+      }
+      return;
+    }
+    openInstallGuideModal();
+  }
+
+  function initPWA() {
+    updateInstallButtonsVisibility();
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      updateInstallButtonsVisibility();
+    });
+
+    window.addEventListener("appinstalled", () => {
+      state.deferredInstallPrompt = null;
+      updateInstallButtonsVisibility();
+      showToast("Cash Clearance berhasil terpasang di menu utama!", "success");
+    });
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
   }
 
   function init() {
@@ -1620,6 +1695,7 @@
     applyRoleUI();
     document.getElementById("input-tanggal").value = getTodayDateStr();
     bindEvents();
+    initPWA();
     switchView("dashboard");
     switchDashTab("divisi");
     populatePeriodDropdowns();

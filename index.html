@@ -5,6 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Cash Clearance & Dana Sharing</title>
 
+  <!-- PWA Manifest & Mobile Home Screen Shortcut -->
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Cash Clearance" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
   <!-- Google Fonts: Plus Jakarta Sans -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -118,6 +128,16 @@
         </button>
       </div>
 
+      <!-- Install App Button (Desktop Sidebar) -->
+      <div class="mx-3 mb-2 pwa-install-wrapper">
+        <button id="btn-install-app-sidebar" type="button" class="pwa-install-btn w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-emerald-600 to-blue-600 hover:from-emerald-500 hover:to-blue-500 text-xs font-bold text-white flex items-center justify-center gap-2 shadow-md transition-all">
+          <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />
+          </svg>
+          <span>Install App Pintasan</span>
+        </button>
+      </div>
+
       <!-- Mode Indicator -->
       <div class="p-4 m-3 mt-1 rounded-xl bg-slate-800/80 border border-slate-700/80">
         <div class="flex items-center gap-2 mb-1">
@@ -147,7 +167,13 @@
           </div>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <button id="btn-install-app" type="button" title="Install ke Menu Utama HP" class="pwa-install-btn inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition-colors">
+            <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            <span>Install App</span>
+          </button>
           <button id="btn-change-pin-header" type="button" data-admin-only="true" title="Ganti PIN Admin" class="hidden p-1.5 rounded-full bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 transition-colors">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
@@ -823,6 +849,47 @@
       <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
         <button id="btn-cancel-delete-tx" type="button" class="px-4 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100">Batal</button>
         <button id="btn-confirm-delete-tx" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors disabled:opacity-60">Ya, Hapus Data</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL PANDUAN INSTALL APP (HP) ==================== -->
+  <div id="modal-install-guide" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm">
+    <div class="bg-white rounded-2xl max-w-sm w-full shadow-2xl overflow-hidden border border-slate-200 animate-toast">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-900 text-white">
+        <div class="flex items-center gap-2.5">
+          <img src="./icons/icon-192.png" alt="Icon App" class="w-8 h-8 rounded-lg" />
+          <div>
+            <h4 class="font-bold text-sm">Pasang Pintasan di HP</h4>
+            <p class="text-[11px] text-slate-300">Buka lebih cepat dari layar utama</p>
+          </div>
+        </div>
+        <button id="btn-close-install-guide" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+      <div class="p-5 space-y-4 text-xs text-slate-700 leading-relaxed">
+        <div id="install-guide-android" class="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+          <p class="font-bold text-emerald-900">Untuk Android (Chrome / Edge):</p>
+          <ol class="list-decimal list-inside space-y-1 text-emerald-800">
+            <li>Ketuk menu <strong>titik tiga (&#8942;)</strong> di pojok kanan atas browser.</li>
+            <li>Pilih <strong>Tambahkan ke layar utama</strong> atau <strong>Install app</strong>.</li>
+            <li>Konfirmasi <strong>Install</strong> — ikon Cash Clearance akan muncul di menu utama HP.</li>
+          </ol>
+        </div>
+        <div id="install-guide-ios" class="p-3.5 rounded-xl bg-blue-50 border border-blue-200 space-y-1.5">
+          <p class="font-bold text-blue-900">Untuk iPhone / iPad (Safari):</p>
+          <ol class="list-decimal list-inside space-y-1 text-blue-800">
+            <li>Ketuk tombol <strong>Share</strong> (ikon kotak dengan panah ke atas) di bagian bawah Safari.</li>
+            <li>Geser ke bawah lalu pilih <strong>Add to Home Screen / Tambah ke Layar Utama</strong>.</li>
+            <li>Ketuk <strong>Add / Tambah</strong> di pojok kanan atas.</li>
+          </ol>
+        </div>
+        <button id="btn-ok-install-guide" type="button" class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs">
+          Mengerti
+        </button>
       </div>
     </div>
   </div>
