@@ -21,9 +21,9 @@
     dashboardData: null,
     role: "member",
     adminPin: "",
-    compressedImageBase64: "",
-    compressedImageMime: "image/jpeg",
-    editImageBase64: "",
+    compressedNotas: [],
+    editKeepFileIds: [],
+    editNewNotas: [],
     pendingDeleteTxId: "",
     deferredInstallPrompt: null,
     isLoadingDashboard: false,
@@ -591,6 +591,24 @@
     renderTransactionTable(transactions);
   }
 
+  function getTxFileIds(tx) {
+    if (!tx) return [];
+    if (Array.isArray(tx.fileIds) && tx.fileIds.length > 0) return tx.fileIds;
+    return String(tx.fileIdNota || "")
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  function getTxLinks(tx) {
+    if (!tx) return [];
+    if (Array.isArray(tx.links) && tx.links.length > 0) return tx.links;
+    return String(tx.linkNota || "")
+      .split(/[\r\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
   function renderTransactionTable(transactions) {
     const tbody = document.getElementById("tx-table-body");
     const keyword = (document.getElementById("tx-search-input").value || "").trim().toLowerCase();
@@ -617,8 +635,10 @@
 
     const admin = isAdmin();
     tbody.innerHTML = filtered
-      .map(
-        (t) => `
+      .map((t) => {
+        const notaCount = getTxFileIds(t).length;
+        const notaLabel = notaCount > 1 ? `Nota (${notaCount})` : "Nota";
+        return `
         <tr class="hover:bg-slate-50/90 transition-colors">
           <td class="px-4 py-3 whitespace-nowrap text-xs font-semibold text-slate-600">${escapeHtml(formatTanggalIndo(t.tanggal))}</td>
           <td class="px-4 py-3 text-slate-800 font-medium max-w-xs">${escapeHtml(t.keterangan)}</td>
@@ -635,7 +655,7 @@
                   <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                   <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                 </svg>
-                Nota
+                ${notaLabel}
               </button>
               ${
                 admin
@@ -658,53 +678,80 @@
             </div>
           </td>
         </tr>
-      `
-      )
+      `;
+      })
       .join("");
   }
 
-  // ==================== MODAL LIHAT NOTA ====================
+  // ==================== MODAL LIHAT NOTA (MULTI-NOTA GALLERY) ====================
   async function openNotaModal(txId) {
     const tx = state.dashboardData?.transactions?.find((t) => t.id === txId);
     if (!tx) return;
 
     const modal = document.getElementById("modal-nota");
     const loading = document.getElementById("modal-nota-loading");
-    const img = document.getElementById("modal-nota-img");
+    const gallery = document.getElementById("modal-nota-gallery");
     const meta = document.getElementById("modal-nota-meta");
     const nominalEl = document.getElementById("modal-nota-nominal");
-    const driveLink = document.getElementById("modal-nota-drive-link");
+    const countLabel = document.getElementById("modal-nota-count-label");
 
     meta.textContent = `${formatTanggalIndo(tx.tanggal)} • ${tx.pj} (${tx.kategori}) • ${tx.keterangan}`;
     nominalEl.textContent = formatRupiah(tx.nominal);
+    countLabel.textContent = "";
 
-    img.classList.add("hidden");
+    gallery.innerHTML = "";
+    gallery.classList.add("hidden");
     loading.classList.remove("hidden");
     modal.classList.remove("hidden");
     modal.classList.add("flex");
 
-    if (tx.linkNota) {
-      driveLink.href = tx.linkNota;
-      driveLink.classList.remove("hidden");
-    } else {
-      driveLink.classList.add("hidden");
-    }
-
     try {
-      let src = "";
+      const fileIds = getTxFileIds(tx);
+      const links = getTxLinks(tx);
+      let imageItems = [];
+
       if (!isLiveMode()) {
-        src = await window.MockAPI.getReceiptImage(tx);
-      } else if (tx.fileIdNota) {
-        const res = await apiGet("getReceiptImage", { fileId: tx.fileIdNota });
-        src = `data:${res.mimeType || "image/jpeg"};base64,${res.base64}`;
+        const list = await window.MockAPI.getReceiptImages(tx);
+        imageItems = list.map((src, idx) => ({
+          src,
+          link: links[idx] || ""
+        }));
+      } else if (fileIds.length > 0) {
+        const res = await apiGet("getReceiptImage", { fileIds: fileIds.join(",") });
+        const list = Array.isArray(res.images) && res.images.length > 0
+          ? res.images
+          : (res.base64 ? [{ fileId: res.fileId, mimeType: res.mimeType, base64: res.base64 }] : []);
+        imageItems = list.map((item, idx) => ({
+          src: `data:${item.mimeType || "image/jpeg"};base64,${item.base64}`,
+          link: links[idx] || links[0] || ""
+        }));
       }
 
-      if (!src) throw new Error("Foto nota tidak tersedia.");
-      img.src = src;
-      img.onload = () => {
-        loading.classList.add("hidden");
-        img.classList.remove("hidden");
-      };
+      if (imageItems.length === 0) throw new Error("Foto nota tidak tersedia.");
+
+      countLabel.textContent = `${imageItems.length} Foto Nota`;
+      gallery.innerHTML = imageItems
+        .map(
+          (item, idx) => `
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-700">Nota ${idx + 1} dari ${imageItems.length}</span>
+              ${
+                item.link
+                  ? `<a href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-blue-600 hover:underline">Buka di Google Drive &rarr;</a>`
+                  : ""
+              }
+            </div>
+            <div class="p-2 flex justify-center bg-white">
+              <img src="${item.src}" alt="Nota ${idx + 1}" class="max-w-full rounded-lg border border-slate-100" />
+            </div>
+          </div>
+        `
+        )
+        .join("");
+
+      loading.classList.add("hidden");
+      gallery.classList.remove("hidden");
     } catch (err) {
       loading.classList.add("hidden");
       showToast(`Gagal memuat foto nota: ${err.message}`, "error");
@@ -715,7 +762,7 @@
     const modal = document.getElementById("modal-nota");
     modal.classList.add("hidden");
     modal.classList.remove("flex");
-    document.getElementById("modal-nota-img").src = "";
+    document.getElementById("modal-nota-gallery").innerHTML = "";
   }
 
   // ==================== ADMIN: ATUR JATAH DANA BULANAN ====================
@@ -789,6 +836,44 @@
   }
 
   // ==================== ADMIN: EDIT TRANSAKSI ====================
+  function renderEditExistingNotas() {
+    const container = document.getElementById("edit-existing-notas");
+    if (state.editKeepFileIds.length === 0) {
+      container.innerHTML = '<span class="text-[11px] text-slate-400 italic">Tidak ada nota lama tersimpan.</span>';
+      return;
+    }
+    container.innerHTML = state.editKeepFileIds
+      .map(
+        (fid, idx) => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-xs font-semibold text-slate-700">
+          <span>Nota #${idx + 1}</span>
+          <button type="button" data-remove-existing-fid="${escapeHtml(fid)}" class="text-rose-600 hover:text-rose-800 font-bold" title="Hapus nota ini">&times;</button>
+        </span>
+      `
+      )
+      .join("");
+  }
+
+  function renderEditNewNotas() {
+    const container = document.getElementById("edit-new-notas-list");
+    if (state.editNewNotas.length === 0) {
+      container.classList.add("hidden");
+      container.innerHTML = "";
+      return;
+    }
+    container.classList.remove("hidden");
+    container.innerHTML = state.editNewNotas
+      .map(
+        (n, idx) => `
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+          <span>+ ${escapeHtml(n.fileName)}</span>
+          <button type="button" data-remove-new-idx="${idx}" class="text-rose-600 hover:text-rose-800 font-bold" title="Batal tambah">&times;</button>
+        </span>
+      `
+      )
+      .join("");
+  }
+
   function openEditTxModal(txId) {
     if (!isAdmin()) {
       openAdminLoginModal();
@@ -797,7 +882,8 @@
     const tx = state.dashboardData?.transactions?.find((t) => t.id === txId);
     if (!tx) return;
 
-    state.editImageBase64 = "";
+    state.editKeepFileIds = getTxFileIds(tx);
+    state.editNewNotas = [];
     document.getElementById("edit-tx-id").value = tx.id;
     document.getElementById("edit-tx-id-label").textContent = `ID: ${tx.id}`;
     document.getElementById("edit-tx-tanggal").value = String(tx.tanggal || "").slice(0, 10);
@@ -807,7 +893,8 @@
     document.getElementById("edit-tx-orang").value = Number(tx.jumlahOrang || 1);
     document.getElementById("edit-tx-nominal").value = `Rp ${Number(tx.nominal || 0).toLocaleString("id-ID")}`;
     document.getElementById("edit-tx-nota").value = "";
-    document.getElementById("edit-tx-nota-info").classList.add("hidden");
+    renderEditExistingNotas();
+    renderEditNewNotas();
 
     const modal = document.getElementById("modal-edit-tx");
     modal.classList.remove("hidden");
@@ -815,7 +902,8 @@
   }
 
   function closeEditTxModal() {
-    state.editImageBase64 = "";
+    state.editKeepFileIds = [];
+    state.editNewNotas = [];
     const modal = document.getElementById("modal-edit-tx");
     modal.classList.add("hidden");
     modal.classList.remove("flex");
@@ -838,6 +926,11 @@
       return;
     }
 
+    if (state.editKeepFileIds.length === 0 && state.editNewNotas.length === 0) {
+      showToast("Transaksi minimal harus memiliki 1 foto nota.", "error");
+      return;
+    }
+
     const btn = document.getElementById("btn-submit-edit-tx");
     btn.disabled = true;
     btn.textContent = "Menyimpan...";
@@ -851,13 +944,14 @@
         keterangan,
         kategori,
         jumlahOrang,
-        nominal
+        nominal,
+        keepFileIds: state.editKeepFileIds,
+        images: state.editNewNotas.map((n, idx) => ({
+          imageBase64: n.imageBase64,
+          mimeType: n.mimeType,
+          fileName: `Nota_${tanggal}_${pj}_${idx + 1}_${Date.now()}.jpg`
+        }))
       };
-      if (state.editImageBase64) {
-        payload.imageBase64 = state.editImageBase64;
-        payload.mimeType = "image/jpeg";
-        payload.fileName = `Nota_${tanggal}_${pj}_${Date.now()}.jpg`;
-      }
 
       const res = await apiPost("updateTransaction", payload);
       closeEditTxModal();
@@ -970,11 +1064,48 @@
     document.getElementById("input-harga-satuan-hint").textContent = `Harga satuan: ${formatRupiah(unit)} / orang`;
   }
 
+  function renderNotaPreviewGrid() {
+    const wrapper = document.getElementById("nota-preview-wrapper");
+    const grid = document.getElementById("nota-preview-grid");
+    const badge = document.getElementById("nota-count-badge");
+    const summary = document.getElementById("nota-compress-summary");
+
+    const count = state.compressedNotas.length;
+    if (count === 0) {
+      wrapper.classList.add("hidden");
+      badge.classList.add("hidden");
+      grid.innerHTML = "";
+      return;
+    }
+
+    wrapper.classList.remove("hidden");
+    badge.classList.remove("hidden");
+    badge.textContent = `${count} Nota`;
+    const totalKB = state.compressedNotas.reduce((acc, n) => acc + Math.round(n.compressedBytes / 1024), 0);
+    summary.textContent = `${count} Foto Nota Terlampir (Total ~${totalKB} KB)`;
+
+    grid.innerHTML = state.compressedNotas
+      .map(
+        (n, idx) => `
+        <div class="relative group rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+          <img src="${n.dataUrl}" alt="Nota ${idx + 1}" class="w-full h-28 object-cover" />
+          <button type="button" data-remove-nota-idx="${idx}" title="Hapus nota ini" class="btn-remove-nota-item absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white text-xs font-bold flex items-center justify-center shadow">
+            &times;
+          </button>
+          <div class="px-2 py-1.5 bg-white border-t border-slate-100">
+            <p class="text-[11px] font-bold text-slate-700 truncate">Nota #${idx + 1}: ${escapeHtml(n.fileName)}</p>
+            <p class="text-[10px] text-emerald-700 font-medium">${n.width}x${n.height}px • ${Math.round(n.compressedBytes / 1024)} KB</p>
+          </div>
+        </div>
+      `
+      )
+      .join("");
+  }
+
   function clearNotaUpload() {
-    state.compressedImageBase64 = "";
+    state.compressedNotas = [];
     document.getElementById("input-nota").value = "";
-    document.getElementById("nota-preview-wrapper").classList.add("hidden");
-    document.getElementById("nota-preview-img").src = "";
+    renderNotaPreviewGrid();
   }
 
   async function handleSubmitPengajuan(e) {
@@ -993,8 +1124,8 @@
       return;
     }
 
-    if (!state.compressedImageBase64) {
-      showToast("Silakan upload foto nota terlebih dahulu.", "error");
+    if (state.compressedNotas.length === 0) {
+      showToast("Silakan upload minimal 1 foto nota terlebih dahulu.", "error");
       return;
     }
 
@@ -1005,7 +1136,7 @@
 
     btn.disabled = true;
     spinner.classList.remove("hidden");
-    btnText.textContent = "Menyimpan & mengunggah nota...";
+    btnText.textContent = `Menyimpan & mengunggah ${state.compressedNotas.length} nota...`;
 
     try {
       const payload = {
@@ -1015,9 +1146,11 @@
         kategori,
         jumlahOrang,
         nominal,
-        imageBase64: state.compressedImageBase64,
-        mimeType: state.compressedImageMime,
-        fileName: `Nota_${tanggal}_${pj}_${Date.now()}.jpg`
+        images: state.compressedNotas.map((n, idx) => ({
+          imageBase64: n.dataUrl,
+          mimeType: n.mimeType || "image/jpeg",
+          fileName: `Nota_${tanggal}_${pj}_${idx + 1}_${Date.now()}.jpg`
+        }))
       };
 
       const res = await apiPost("addTransaction", payload);
@@ -1339,65 +1472,89 @@
         right: { style: "thin", color: { argb: "FFCBD5E1" } }
       };
 
+      let currentLampiranRow = layout.startRow;
+
       for (let i = 0; i < transactions.length; i++) {
         const tx = transactions[i];
-        const rowNum = layout.startRow + i;
-        const row = lampiranSheet.getRow(rowNum);
         const jmlOrang = Math.max(1, Number(tx.jumlahOrang || 1));
         const nominal = Number(tx.nominal || 0);
 
-        row.getCell(colMap.no).value = i + 1;
-        row.getCell(colMap.tanggal).value = formatTanggalIndo(tx.tanggal);
-        row.getCell(colMap.keterangan).value = tx.keterangan;
-        row.getCell(colMap.nominal).value = nominal;
-        row.getCell(colMap.nominal).numFmt = "#,##0";
-        row.getCell(colMap.jumlahOrang).value = jmlOrang;
+        const rawNotas = Array.isArray(tx.notas) && tx.notas.length > 0
+          ? tx.notas
+          : (tx.notaBase64 ? [{ base64: tx.notaBase64, mimeType: tx.notaMimeType || "image/jpeg" }] : [null]);
 
-        if (colMap.notaEnd && colMap.notaEnd > colMap.nota) {
-          try {
-            lampiranSheet.mergeCells(rowNum, colMap.nota, rowNum, colMap.notaEnd);
-          } catch (_) {
-            // Abaikan jika sudah ter-merge
+        const firstRowOfTx = currentLampiranRow;
+        const lastRowOfTx = currentLampiranRow + rawNotas.length - 1;
+
+        for (let nIdx = 0; nIdx < rawNotas.length; nIdx++) {
+          const rowNum = currentLampiranRow;
+          const row = lampiranSheet.getRow(rowNum);
+
+          if (nIdx === 0) {
+            row.getCell(colMap.no).value = i + 1;
+            row.getCell(colMap.tanggal).value = formatTanggalIndo(tx.tanggal);
+            row.getCell(colMap.keterangan).value = tx.keterangan;
+            row.getCell(colMap.nominal).value = nominal;
+            row.getCell(colMap.nominal).numFmt = "#,##0";
+            row.getCell(colMap.jumlahOrang).value = jmlOrang;
           }
-        }
 
-        [colMap.no, colMap.tanggal, colMap.keterangan, colMap.nota, colMap.nominal, colMap.jumlahOrang].forEach((cIdx) => {
-          const cell = row.getCell(cIdx);
-          cell.border = thinBorder;
-          cell.alignment = {
-            vertical: "middle",
-            horizontal: cIdx === colMap.no || cIdx === colMap.jumlahOrang ? "center" : cIdx === colMap.nominal ? "right" : "left",
-            wrapText: true
-          };
-        });
+          if (colMap.notaEnd && colMap.notaEnd > colMap.nota) {
+            try {
+              lampiranSheet.mergeCells(rowNum, colMap.nota, rowNum, colMap.notaEnd);
+            } catch (_) {}
+          }
 
-        row.height = 170; // ~226px agar foto nota tajam & tidak bertumpuk
-        row.commit();
-
-        if (tx.notaBase64) {
-          const cleanDataUrl = tx.notaBase64.startsWith("data:")
-            ? tx.notaBase64
-            : `data:${tx.notaMimeType || "image/jpeg"};base64,${tx.notaBase64}`;
-          const rawBase64 = cleanDataUrl.split(",")[1];
-          const ext = cleanDataUrl.includes("image/png") ? "png" : "jpeg";
-
-          const natural = await getImageNaturalSize(cleanDataUrl);
-          const maxBoxW = 240;
-          const maxBoxH = 205;
-          const scale = Math.min(maxBoxW / natural.width, maxBoxH / natural.height, 1);
-          const drawW = Math.round(natural.width * scale);
-          const drawH = Math.round(natural.height * scale);
-
-          const imageId = workbook.addImage({
-            base64: rawBase64,
-            extension: ext
+          [colMap.no, colMap.tanggal, colMap.keterangan, colMap.nota, colMap.nominal, colMap.jumlahOrang].forEach((cIdx) => {
+            const cell = row.getCell(cIdx);
+            cell.border = thinBorder;
+            cell.alignment = {
+              vertical: "middle",
+              horizontal: cIdx === colMap.no || cIdx === colMap.jumlahOrang ? "center" : cIdx === colMap.nominal ? "right" : "left",
+              wrapText: true
+            };
           });
 
-          // Anchor 0-based (kolom nota dan baris data) dengan padding kecil
-          lampiranSheet.addImage(imageId, {
-            tl: { col: colMap.nota - 1 + 0.15, row: rowNum - 1 + 0.08 },
-            ext: { width: drawW, height: drawH },
-            editAs: "oneCell"
+          row.height = 170; // ~226px agar foto nota tajam & tidak bertumpuk
+          row.commit();
+
+          const notaObj = rawNotas[nIdx];
+          if (notaObj && notaObj.base64) {
+            const cleanDataUrl = notaObj.base64.startsWith("data:")
+              ? notaObj.base64
+              : `data:${notaObj.mimeType || "image/jpeg"};base64,${notaObj.base64}`;
+            const rawBase64 = cleanDataUrl.split(",")[1];
+            const ext = cleanDataUrl.includes("image/png") ? "png" : "jpeg";
+
+            const natural = await getImageNaturalSize(cleanDataUrl);
+            const maxBoxW = 240;
+            const maxBoxH = 205;
+            const scale = Math.min(maxBoxW / natural.width, maxBoxH / natural.height, 1);
+            const drawW = Math.round(natural.width * scale);
+            const drawH = Math.round(natural.height * scale);
+
+            const imageId = workbook.addImage({
+              base64: rawBase64,
+              extension: ext
+            });
+
+            // Anchor 0-based (kolom nota dan baris data) dengan padding kecil
+            lampiranSheet.addImage(imageId, {
+              tl: { col: colMap.nota - 1 + 0.15, row: rowNum - 1 + 0.08 },
+              ext: { width: drawW, height: drawH },
+              editAs: "oneCell"
+            });
+          }
+
+          currentLampiranRow++;
+        }
+
+        // Jika 1 transaksi punya > 1 foto nota, merge kolom info (No, Tgl, Kebutuhan, Nominal, Orang) secara vertikal
+        if (rawNotas.length > 1) {
+          [colMap.no, colMap.tanggal, colMap.keterangan, colMap.nominal, colMap.jumlahOrang].forEach((cIdx) => {
+            try {
+              lampiranSheet.mergeCells(firstRowOfTx, cIdx, lastRowOfTx, cIdx);
+            } catch (_) {}
           });
         }
       }
@@ -1533,18 +1690,39 @@
       const digits = parseNominalDigits(e.target.value);
       e.target.value = digits > 0 ? `Rp ${digits.toLocaleString("id-ID")}` : "";
     });
+    document.getElementById("edit-existing-notas").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-remove-existing-fid]");
+      if (!btn) return;
+      const fid = btn.dataset.removeExistingFid;
+      state.editKeepFileIds = state.editKeepFileIds.filter((id) => id !== fid);
+      renderEditExistingNotas();
+    });
+    document.getElementById("edit-new-notas-list").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-remove-new-idx]");
+      if (!btn) return;
+      const idx = parseInt(btn.dataset.removeNewIdx, 10);
+      if (!Number.isNaN(idx)) {
+        state.editNewNotas.splice(idx, 1);
+        renderEditNewNotas();
+      }
+    });
     document.getElementById("edit-tx-nota").addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
       try {
-        const result = await compressImageWithCanvas(file);
-        state.editImageBase64 = result.dataUrl;
-        const info = document.getElementById("edit-tx-nota-info");
-        info.textContent = `Nota baru siap: ${result.width}x${result.height}px (${Math.round(result.compressedBytes / 1024)} KB)`;
-        info.classList.remove("hidden");
+        for (const file of files) {
+          const result = await compressImageWithCanvas(file);
+          state.editNewNotas.push({
+            imageBase64: result.dataUrl,
+            mimeType: "image/jpeg",
+            fileName: file.name
+          });
+        }
+        renderEditNewNotas();
       } catch (err) {
-        state.editImageBase64 = "";
         showToast(err.message, "error");
+      } finally {
+        e.target.value = "";
       }
     });
     document.getElementById("form-edit-tx").addEventListener("submit", handleEditTxSubmit);
@@ -1579,25 +1757,34 @@
     });
     document.getElementById("input-jumlah-orang").addEventListener("input", updateUnitPriceHint);
 
-    // Form Input: Upload & kompresi Foto Nota
+    // Form Input: Upload & kompresi Multi Foto Nota
     document.getElementById("input-nota").addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
       try {
-        const result = await compressImageWithCanvas(file);
-        state.compressedImageBase64 = result.dataUrl;
-        state.compressedImageMime = "image/jpeg";
-
-        document.getElementById("nota-preview-img").src = result.dataUrl;
-        document.getElementById("nota-file-name").textContent = file.name;
-        const origKB = Math.round(result.originalBytes / 1024);
-        const compKB = Math.round(result.compressedBytes / 1024);
-        document.getElementById("nota-compress-info").textContent =
-          `Terkompresi: ${result.width}x${result.height}px • ${origKB} KB → ${compKB} KB`;
-        document.getElementById("nota-preview-wrapper").classList.remove("hidden");
+        for (const file of files) {
+          const result = await compressImageWithCanvas(file);
+          state.compressedNotas.push({
+            ...result,
+            fileName: file.name,
+            mimeType: "image/jpeg"
+          });
+        }
+        renderNotaPreviewGrid();
       } catch (err) {
-        clearNotaUpload();
         showToast(err.message, "error");
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    document.getElementById("nota-preview-grid").addEventListener("click", (e) => {
+      const btn = e.target.closest(".btn-remove-nota-item");
+      if (!btn) return;
+      const idx = parseInt(btn.dataset.removeNotaIdx, 10);
+      if (!Number.isNaN(idx)) {
+        state.compressedNotas.splice(idx, 1);
+        renderNotaPreviewGrid();
       }
     });
 

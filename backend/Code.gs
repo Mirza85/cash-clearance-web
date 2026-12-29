@@ -127,7 +127,7 @@ function doGet(e) {
       return jsonResponse(handleGetExportData(params.bulan));
     }
     if (action === "getReceiptImage") {
-      return jsonResponse(handleGetReceiptImage(params.fileId));
+      return jsonResponse(handleGetReceiptImage(params.fileIds || params.fileId));
     }
 
     return jsonResponse({ status: "error", message: "Action GET tidak dikenali: " + action });
@@ -202,6 +202,14 @@ function normalizeMonthStr(val) {
   return str;
 }
 
+function parseFileIds(val) {
+  return String(val || "").split(/[\s,;]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+function parseLinks(val) {
+  return String(val || "").split(/[\r\n,]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
 function getAllTransactions(ss) {
   const sheet = ss.getSheetByName(SHEET_TRANSAKSI);
   if (!sheet || sheet.getLastRow() <= 1) return [];
@@ -213,6 +221,8 @@ function getAllTransactions(ss) {
     if (!r[0] && !r[3]) continue;
     const tanggal = normalizeDateStr(r[1]);
     const bulan = normalizeMonthStr(r[2]) || (tanggal ? tanggal.slice(0, 7) : "");
+    const fileIdNota = String(r[8] || "");
+    const linkNota = String(r[9] || "");
     rows.push({
       id: String(r[0] || ""),
       tanggal: tanggal,
@@ -222,8 +232,10 @@ function getAllTransactions(ss) {
       kategori: String(r[5] || ""),
       jumlahOrang: Number(r[6] || 1),
       nominal: Number(r[7] || 0),
-      fileIdNota: String(r[8] || ""),
-      linkNota: String(r[9] || ""),
+      fileIdNota: fileIdNota,
+      linkNota: linkNota,
+      fileIds: parseFileIds(fileIdNota),
+      links: parseLinks(linkNota),
       timestamp: r[10] ? String(r[10]) : ""
     });
   }
@@ -386,6 +398,23 @@ function saveNotaToDrive(imageBase64, mimeType, fileName) {
   };
 }
 
+function uploadPayloadImages(payload, tanggal, pj) {
+  const list = Array.isArray(payload.images) && payload.images.length > 0
+    ? payload.images
+    : (payload.imageBase64 ? [{ imageBase64: payload.imageBase64, mimeType: payload.mimeType, fileName: payload.fileName }] : []);
+
+  const fileIds = [];
+  const links = [];
+  list.forEach(function (img, idx) {
+    if (!img || !img.imageBase64) return;
+    const fileName = img.fileName || ("Nota_" + tanggal + "_" + pj + "_" + (idx + 1) + "_" + Date.now() + ".jpg");
+    const uploaded = saveNotaToDrive(img.imageBase64, img.mimeType, fileName);
+    fileIds.push(uploaded.fileIdNota);
+    links.push(uploaded.linkNota);
+  });
+  return { fileIds: fileIds, links: links };
+}
+
 // ==================== HANDLER: ADD TRANSACTION ====================
 function handleAddTransaction(payload) {
   const lock = LockService.getScriptLock();
@@ -411,15 +440,11 @@ function handleAddTransaction(payload) {
       throw new Error("Data transaksi tidak lengkap atau nominal <= 0.");
     }
 
-    let fileIdNota = "";
-    let linkNota = "";
-
-    if (payload.imageBase64) {
-      const fileName = payload.fileName || ("Nota_" + tanggal + "_" + pj + "_" + Date.now() + ".jpg");
-      const uploaded = saveNotaToDrive(payload.imageBase64, payload.mimeType, fileName);
-      fileIdNota = uploaded.fileIdNota;
-      linkNota = uploaded.linkNota;
-    }
+    const uploaded = uploadPayloadImages(payload, tanggal, pj);
+    const fileIds = uploaded.fileIds;
+    const links = uploaded.links;
+    const fileIdNota = fileIds.join(",");
+    const linkNota = links.join("\n");
 
     const id = "TRX-" + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyMMddHHmmss");
     const timestamp = new Date().toISOString();
@@ -440,7 +465,7 @@ function handleAddTransaction(payload) {
 
     return {
       status: "success",
-      message: "Pengajuan & foto nota berhasil disimpan ke Google Drive!",
+      message: "Pengajuan & " + fileIds.length + " foto nota berhasil disimpan ke Google Drive!",
       data: {
         id: id,
         tanggal: tanggal,
@@ -452,6 +477,8 @@ function handleAddTransaction(payload) {
         nominal: nominal,
         fileIdNota: fileIdNota,
         linkNota: linkNota,
+        fileIds: fileIds,
+        links: links,
         timestamp: timestamp
       }
     };
@@ -500,22 +527,45 @@ function handleUpdateTransaction(payload) {
       throw new Error("Data transaksi tidak lengkap atau nominal <= 0.");
     }
 
-    let fileIdNota = String(values[targetRowIdx - 1][8] || "");
-    let linkNota = String(values[targetRowIdx - 1][9] || "");
+    const oldIds = parseFileIds(values[targetRowIdx - 1][8]);
+    const oldLinks = parseLinks(values[targetRowIdx - 1][9]);
 
-    if (payload.imageBase64) {
-      const fileName = payload.fileName || ("Nota_" + tanggal + "_" + pj + "_" + Date.now() + ".jpg");
-      const uploaded = saveNotaToDrive(payload.imageBase64, payload.mimeType, fileName);
-      if (fileIdNota) {
-        try {
-          DriveApp.getFileById(fileIdNota).setTrashed(true);
-        } catch (e) {
-          // Abaikan jika file lama sudah tidak ada
+    let finalIds = oldIds.slice();
+    let finalLinks = oldLinks.slice();
+
+    if (Array.isArray(payload.keepFileIds) || Array.isArray(payload.images)) {
+      const keepSet = {};
+      (payload.keepFileIds || oldIds).forEach(function (fid) { keepSet[String(fid).trim()] = true; });
+
+      finalIds = [];
+      finalLinks = [];
+      oldIds.forEach(function (fid, idx) {
+        if (keepSet[fid]) {
+          finalIds.push(fid);
+          if (oldLinks[idx]) finalLinks.push(oldLinks[idx]);
+        } else {
+          try {
+            DriveApp.getFileById(fid).setTrashed(true);
+          } catch (e) {}
         }
-      }
-      fileIdNota = uploaded.fileIdNota;
-      linkNota = uploaded.linkNota;
+      });
+
+      const added = uploadPayloadImages(payload, tanggal, pj);
+      finalIds = finalIds.concat(added.fileIds);
+      finalLinks = finalLinks.concat(added.links);
+    } else if (payload.imageBase64) {
+      const uploaded = uploadPayloadImages(payload, tanggal, pj);
+      oldIds.forEach(function (fid) {
+        try {
+          DriveApp.getFileById(fid).setTrashed(true);
+        } catch (e) {}
+      });
+      finalIds = uploaded.fileIds;
+      finalLinks = uploaded.links;
     }
+
+    const fileIdNota = finalIds.join(",");
+    const linkNota = finalLinks.join("\n");
 
     const timestamp = new Date().toISOString();
     txSheet.getRange(targetRowIdx, 2, 1, 10).setValues([[
@@ -545,6 +595,8 @@ function handleUpdateTransaction(payload) {
         nominal: nominal,
         fileIdNota: fileIdNota,
         linkNota: linkNota,
+        fileIds: finalIds,
+        links: finalLinks,
         timestamp: timestamp
       }
     };
@@ -571,11 +623,11 @@ function handleDeleteTransaction(payload) {
 
     const values = txSheet.getDataRange().getValues();
     let targetRowIdx = -1;
-    let fileIdNota = "";
+    let fileIds = [];
     for (let i = 1; i < values.length; i++) {
       if (String(values[i][0] || "").trim() === id) {
         targetRowIdx = i + 1;
-        fileIdNota = String(values[i][8] || "").trim();
+        fileIds = parseFileIds(values[i][8]);
         break;
       }
     }
@@ -583,19 +635,19 @@ function handleDeleteTransaction(payload) {
       throw new Error("Transaksi dengan ID " + id + " tidak ditemukan.");
     }
 
-    if (fileIdNota) {
+    fileIds.forEach(function (fid) {
       try {
-        DriveApp.getFileById(fileIdNota).setTrashed(true);
+        DriveApp.getFileById(fid).setTrashed(true);
       } catch (e) {
         // Lanjutkan penghapusan baris meski file Drive sudah terhapus manual
       }
-    }
+    });
 
     txSheet.deleteRow(targetRowIdx);
 
     return {
       status: "success",
-      message: "Transaksi dan lampiran nota berhasil dihapus.",
+      message: "Transaksi dan seluruh lampiran nota berhasil dihapus.",
       deletedId: id
     };
   } finally {
@@ -660,16 +712,36 @@ function handleSaveBudget(payload) {
   }
 }
 
-// ==================== HANDLER: GET RECEIPT IMAGE ====================
-function handleGetReceiptImage(fileId) {
-  if (!fileId) throw new Error("fileId wajib diisi.");
-  const file = DriveApp.getFileById(fileId);
-  const blob = file.getBlob();
+// ==================== HANDLER: GET RECEIPT IMAGE(S) ====================
+function handleGetReceiptImage(fileIdParam) {
+  const ids = parseFileIds(fileIdParam);
+  if (ids.length === 0) throw new Error("fileId wajib diisi.");
+
+  const images = [];
+  ids.forEach(function (fid) {
+    try {
+      const file = DriveApp.getFileById(fid);
+      const blob = file.getBlob();
+      images.push({
+        fileId: fid,
+        mimeType: blob.getContentType() || "image/jpeg",
+        base64: Utilities.base64Encode(blob.getBytes())
+      });
+    } catch (e) {
+      // Abaikan file yang sudah dihapus manual di Drive
+    }
+  });
+
+  if (images.length === 0) {
+    throw new Error("File nota tidak ditemukan di Google Drive.");
+  }
+
   return {
     status: "success",
-    fileId: fileId,
-    mimeType: blob.getContentType() || "image/jpeg",
-    base64: Utilities.base64Encode(blob.getBytes())
+    fileId: images[0].fileId,
+    mimeType: images[0].mimeType,
+    base64: images[0].base64,
+    images: images
   };
 }
 
@@ -684,19 +756,22 @@ function handleGetExportData(requestedBulan) {
     .sort((a, b) => (a.tanggal > b.tanggal ? 1 : -1));
 
   const enriched = txMonth.map((t) => {
-    let notaBase64 = "";
-    let notaMimeType = "image/jpeg";
-    if (t.fileIdNota) {
+    const ids = t.fileIds && t.fileIds.length > 0 ? t.fileIds : parseFileIds(t.fileIdNota);
+    const notas = [];
+    ids.forEach(function (fid) {
       try {
-        const file = DriveApp.getFileById(t.fileIdNota);
+        const file = DriveApp.getFileById(fid);
         const blob = file.getBlob();
-        notaMimeType = blob.getContentType() || "image/jpeg";
-        notaBase64 = Utilities.base64Encode(blob.getBytes());
+        notas.push({
+          fileId: fid,
+          mimeType: blob.getContentType() || "image/jpeg",
+          base64: Utilities.base64Encode(blob.getBytes())
+        });
       } catch (e) {
         // Jika file tidak ditemukan / terhapus di Drive, lanjutkan tanpa menghentikan export
-        notaBase64 = "";
       }
-    }
+    });
+
     return {
       id: t.id,
       tanggal: t.tanggal,
@@ -708,8 +783,11 @@ function handleGetExportData(requestedBulan) {
       nominal: t.nominal,
       fileIdNota: t.fileIdNota,
       linkNota: t.linkNota,
-      notaBase64: notaBase64,
-      notaMimeType: notaMimeType
+      fileIds: ids,
+      links: t.links || parseLinks(t.linkNota),
+      notas: notas,
+      notaBase64: notas.length > 0 ? notas[0].base64 : "",
+      notaMimeType: notas.length > 0 ? notas[0].mimeType : "image/jpeg"
     };
   });
 

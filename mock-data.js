@@ -250,13 +250,20 @@
       }
     ];
 
-    const transactions = rawTx.map((t) => ({
-      ...t,
-      fileIdNota: `MOCK-${t.id}`,
-      linkNota: "",
-      notaBase64: "", // Di-generate lazy saat dibutuhkan agar localStorage tetap ringan
-      timestamp: new Date().toISOString()
-    }));
+    const transactions = rawTx.map((t, idx) => {
+      // Contoh transaksi pertama punya 2 nota agar demo multi-nota langsung terlihat
+      const fids = idx === 0 ? [`MOCK-${t.id}-1`, `MOCK-${t.id}-2`] : [`MOCK-${t.id}`];
+      return {
+        ...t,
+        fileIdNota: fids.join(","),
+        fileIds: fids,
+        linkNota: "",
+        links: [],
+        notasBase64: [], // Di-generate lazy saat dibutuhkan
+        notaBase64: "",
+        timestamp: new Date().toISOString()
+      };
+    });
 
     return { jatahBulanan, transactions };
   }
@@ -386,6 +393,12 @@
 
     async addTransaction(payload) {
       await new Promise((r) => setTimeout(r, 450));
+      const imgs = Array.isArray(payload.images) && payload.images.length > 0
+        ? payload.images.map((i) => i.imageBase64).filter(Boolean)
+        : (payload.imageBase64 ? [payload.imageBase64] : []);
+      const baseTs = Date.now();
+      const fileIds = imgs.map((_, idx) => `MOCK-${baseTs}-${idx + 1}`);
+
       const newTx = {
         id: "TRX-" + Math.floor(1000 + Math.random() * 9000),
         tanggal: payload.tanggal,
@@ -395,27 +408,50 @@
         kategori: payload.kategori,
         jumlahOrang: Number(payload.jumlahOrang || 1),
         nominal: Number(payload.nominal || 0),
-        fileIdNota: "MOCK-" + Date.now(),
+        fileIdNota: fileIds.join(","),
+        fileIds,
         linkNota: "",
-        notaBase64: payload.imageBase64 || "",
+        links: [],
+        notasBase64: imgs,
+        notaBase64: imgs[0] || "",
         timestamp: new Date().toISOString()
       };
       memoryState.transactions.unshift(newTx);
       saveState(memoryState);
       return {
         status: "success",
-        message: "Pengajuan tersimpan (Mode Demo Lokal)",
+        message: `Pengajuan & ${imgs.length} foto nota tersimpan (Mode Demo Lokal)`,
         data: newTx
       };
     },
 
+    async getReceiptImages(tx) {
+      const found = memoryState.transactions.find((t) => t.id === tx.id) || tx;
+      if (Array.isArray(found.notasBase64) && found.notasBase64.length > 0) {
+        return found.notasBase64;
+      }
+      if (found.notaBase64) {
+        return [found.notaBase64];
+      }
+      const fids = Array.isArray(found.fileIds) && found.fileIds.length > 0
+        ? found.fileIds
+        : String(found.fileIdNota || "").split(/[\s,;]+/).filter(Boolean);
+      const count = Math.max(1, fids.length);
+      const generatedList = [];
+      for (let i = 0; i < count; i++) {
+        generatedList.push(generateMockReceiptBase64({
+          ...found,
+          id: count > 1 ? `${found.id} (Nota ${i + 1}/${count})` : found.id
+        }));
+      }
+      found.notasBase64 = generatedList;
+      found.notaBase64 = generatedList[0] || "";
+      return generatedList;
+    },
+
     async getReceiptImage(tx) {
-      if (tx.notaBase64) return tx.notaBase64;
-      const found = memoryState.transactions.find((t) => t.id === tx.id);
-      if (found && found.notaBase64) return found.notaBase64;
-      const generated = generateMockReceiptBase64(tx);
-      if (found) found.notaBase64 = generated;
-      return generated;
+      const list = await this.getReceiptImages(tx);
+      return list[0] || "";
     },
 
     async getExportData(bulan) {
@@ -424,11 +460,21 @@
         .filter((t) => t.bulan === bulan)
         .sort((a, b) => (a.tanggal > b.tanggal ? 1 : -1));
 
-      const enriched = txMonth.map((t) => ({
-        ...t,
-        notaBase64: t.notaBase64 || generateMockReceiptBase64(t),
-        notaMimeType: "image/jpeg"
-      }));
+      const enriched = [];
+      for (const t of txMonth) {
+        const imgs = await this.getReceiptImages(t);
+        const notas = imgs.map((dataUrl, idx) => ({
+          fileId: (t.fileIds && t.fileIds[idx]) || `MOCK-${t.id}-${idx + 1}`,
+          mimeType: "image/jpeg",
+          base64: dataUrl
+        }));
+        enriched.push({
+          ...t,
+          notas,
+          notaBase64: imgs[0] || "",
+          notaMimeType: "image/jpeg"
+        });
+      }
 
       return {
         status: "success",
@@ -480,6 +526,36 @@
       if (idx === -1) throw new Error("Transaksi tidak ditemukan.");
 
       const existing = memoryState.transactions[idx];
+      const existingIds = Array.isArray(existing.fileIds) && existing.fileIds.length > 0
+        ? existing.fileIds
+        : String(existing.fileIdNota || "").split(/[\s,;]+/).filter(Boolean);
+      const existingImgs = Array.isArray(existing.notasBase64) && existing.notasBase64.length > 0
+        ? existing.notasBase64
+        : (existing.notaBase64 ? [existing.notaBase64] : []);
+
+      let finalIds = existingIds.slice();
+      let finalImgs = existingImgs.slice();
+
+      if (Array.isArray(payload.keepFileIds) || Array.isArray(payload.images)) {
+        const keepSet = new Set((payload.keepFileIds || existingIds).map((s) => String(s).trim()));
+        finalIds = [];
+        finalImgs = [];
+        existingIds.forEach((fid, i) => {
+          if (keepSet.has(fid)) {
+            finalIds.push(fid);
+            if (existingImgs[i]) finalImgs.push(existingImgs[i]);
+          }
+        });
+        const addedImgs = (payload.images || []).map((i) => i.imageBase64).filter(Boolean);
+        addedImgs.forEach((dataUrl, i) => {
+          finalIds.push(`MOCK-${Date.now()}-${i + 1}`);
+          finalImgs.push(dataUrl);
+        });
+      } else if (payload.imageBase64) {
+        finalIds = [`MOCK-${Date.now()}`];
+        finalImgs = [payload.imageBase64];
+      }
+
       const updated = {
         ...existing,
         tanggal: payload.tanggal,
@@ -489,7 +565,10 @@
         kategori: payload.kategori,
         jumlahOrang: Number(payload.jumlahOrang || 1),
         nominal: Number(payload.nominal || 0),
-        notaBase64: payload.imageBase64 ? payload.imageBase64 : existing.notaBase64,
+        fileIdNota: finalIds.join(","),
+        fileIds: finalIds,
+        notasBase64: finalImgs,
+        notaBase64: finalImgs[0] || "",
         timestamp: new Date().toISOString()
       };
       memoryState.transactions[idx] = updated;
