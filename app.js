@@ -611,27 +611,54 @@
 
   function renderTransactionTable(transactions) {
     const tbody = document.getElementById("tx-table-body");
+    const tfoot = document.getElementById("tx-table-footer");
     const keyword = (document.getElementById("tx-search-input").value || "").trim().toLowerCase();
+    const filterKategori = document.getElementById("tx-filter-kategori").value || "";
+    const filterPj = document.getElementById("tx-filter-pj").value || "";
+    const filterTanggal = document.getElementById("tx-filter-tanggal").value || "";
+
+    const hasActiveFilter = Boolean(keyword || filterKategori || filterPj || filterTanggal);
+    document.getElementById("btn-reset-tx-filter").classList.toggle("hidden", !hasActiveFilter);
 
     const filtered = transactions.filter((t) => {
-      if (!keyword) return true;
-      return (
-        String(t.keterangan || "").toLowerCase().includes(keyword) ||
-        String(t.pj || "").toLowerCase().includes(keyword) ||
-        String(t.kategori || "").toLowerCase().includes(keyword)
-      );
+      if (filterKategori && String(t.kategori || "") !== filterKategori) return false;
+      if (filterPj && String(t.pj || "") !== filterPj) return false;
+      if (filterTanggal && String(t.tanggal || "").slice(0, 10) !== filterTanggal) return false;
+      if (keyword) {
+        const matchKeyword =
+          String(t.keterangan || "").toLowerCase().includes(keyword) ||
+          String(t.pj || "").toLowerCase().includes(keyword) ||
+          String(t.kategori || "").toLowerCase().includes(keyword);
+        if (!matchKeyword) return false;
+      }
+      return true;
     });
 
     if (filtered.length === 0) {
       tbody.innerHTML = `
         <tr>
           <td colspan="7" class="px-4 py-10 text-center text-slate-400 text-sm">
-            Belum ada transaksi untuk periode / pencarian ini.
+            Belum ada transaksi untuk periode / filter ini.
           </td>
+        </tr>
+      `;
+      tfoot.innerHTML = `
+        <tr>
+          <td colspan="4" class="px-4 py-3 text-slate-300">Total (0 transaksi)</td>
+          <td class="px-4 py-3 text-center text-slate-300">0</td>
+          <td class="px-4 py-3 text-right text-emerald-400">Rp 0</td>
+          <td class="px-4 py-3"></td>
         </tr>
       `;
       return;
     }
+
+    let totalOrang = 0;
+    let totalNominal = 0;
+    filtered.forEach((t) => {
+      totalOrang += Number(t.jumlahOrang || 1);
+      totalNominal += Number(t.nominal || 0);
+    });
 
     const admin = isAdmin();
     tbody.innerHTML = filtered
@@ -681,6 +708,17 @@
       `;
       })
       .join("");
+
+    tfoot.innerHTML = `
+      <tr>
+        <td colspan="4" class="px-4 py-3.5 text-slate-200">
+          Total ${hasActiveFilter ? "Hasil Filter" : "Periode Ini"} (${filtered.length} transaksi)
+        </td>
+        <td class="px-4 py-3.5 text-center text-white">${totalOrang}</td>
+        <td class="px-4 py-3.5 text-right whitespace-nowrap text-emerald-400 text-sm sm:text-base font-extrabold">${formatRupiah(totalNominal)}</td>
+        <td class="px-4 py-3.5"></td>
+      </tr>
+    `;
   }
 
   // ==================== MODAL LIHAT NOTA (MULTI-NOTA GALLERY) ====================
@@ -1623,6 +1661,10 @@
     const onPeriodChange = (newYm) => {
       if (!newYm) return;
       state.selectedPeriod = newYm;
+      const dateFilter = document.getElementById("tx-filter-tanggal");
+      if (dateFilter.value && !dateFilter.value.startsWith(newYm)) {
+        dateFilter.value = "";
+      }
       syncExportPeriodUI();
       loadDashboard(newYm);
     };
@@ -1632,9 +1674,20 @@
     document.getElementById("export-period-select").addEventListener("change", (e) => onPeriodChange(e.target.value));
     document.getElementById("export-period-custom").addEventListener("change", (e) => onPeriodChange(e.target.value));
 
-    // Pencarian transaksi
-    document.getElementById("tx-search-input").addEventListener("input", () => {
+    // Filter & pencarian transaksi
+    const rerenderTx = () => {
       if (state.dashboardData) renderTransactionTable(state.dashboardData.transactions || []);
+    };
+    document.getElementById("tx-search-input").addEventListener("input", rerenderTx);
+    document.getElementById("tx-filter-kategori").addEventListener("change", rerenderTx);
+    document.getElementById("tx-filter-pj").addEventListener("change", rerenderTx);
+    document.getElementById("tx-filter-tanggal").addEventListener("change", rerenderTx);
+    document.getElementById("btn-reset-tx-filter").addEventListener("click", () => {
+      document.getElementById("tx-search-input").value = "";
+      document.getElementById("tx-filter-kategori").value = "";
+      document.getElementById("tx-filter-pj").value = "";
+      document.getElementById("tx-filter-tanggal").value = "";
+      rerenderTx();
     });
 
     // Event delegation tombol Lihat Nota, Edit, Hapus
