@@ -1252,7 +1252,10 @@
           <tr>
             <td class="px-3 py-2 text-slate-500 font-semibold">${idx + 1}</td>
             <td class="px-3 py-2 whitespace-nowrap text-slate-700">${escapeHtml(formatTanggalIndo(t.tanggal))}</td>
-            <td class="px-3 py-2 text-slate-800 font-medium">${escapeHtml(t.keterangan)}</td>
+            <td class="px-3 py-2 text-slate-800 font-medium">
+              <div>${escapeHtml(t.keterangan)}</div>
+              ${t.pj ? `<div class="text-[11px] text-slate-500 font-semibold">PIC: ${escapeHtml(t.pj)}</div>` : ""}
+            </td>
             <td class="px-3 py-2 text-slate-600">${escapeHtml(t.kategori)}</td>
             <td class="px-3 py-2 text-center">${jml}</td>
             <td class="px-3 py-2 text-right text-slate-600">${formatRupiah(satuan)}</td>
@@ -1455,7 +1458,10 @@
 
         row.getCell("D").value = txDateObj;
         if (!row.getCell("D").numFmt) row.getCell("D").numFmt = "dd/mm/yyyy";
-        row.getCell("E").value = tx.keterangan;
+        row.getCell("E").value = tx.pj
+          ? `${tx.keterangan} (PIC: ${tx.pj}${tx.kategori ? ` - ${tx.kategori}` : ""})`
+          : tx.keterangan;
+        row.getCell("E").alignment = { ...(row.getCell("E").alignment || {}), wrapText: true, vertical: "middle" };
         row.getCell("G").value = "Orang";
         row.getCell("H").value = jmlOrang;
         row.getCell("I").value = hargaSatuan;
@@ -1529,9 +1535,11 @@
           const row = lampiranSheet.getRow(rowNum);
 
           if (nIdx === 0) {
+            const picLine = tx.pj ? `\nPIC: ${tx.pj}${tx.kategori ? ` (${tx.kategori})` : ""}` : "";
+            const notaInfoLine = rawNotas.length > 1 ? `\nLampiran: ${rawNotas.length} Nota` : "";
             row.getCell(colMap.no).value = i + 1;
             row.getCell(colMap.tanggal).value = formatTanggalIndo(tx.tanggal);
-            row.getCell(colMap.keterangan).value = tx.keterangan;
+            row.getCell(colMap.keterangan).value = `${tx.keterangan}${picLine}${notaInfoLine}`;
             row.getCell(colMap.nominal).value = nominal;
             row.getCell(colMap.nominal).numFmt = "#,##0";
             row.getCell(colMap.jumlahOrang).value = jmlOrang;
