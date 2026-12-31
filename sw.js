@@ -1,10 +1,7 @@
-const CACHE_NAME = "cash-clearance-shell-v4";
+const CACHE_NAME = "cash-clearance-shell-v5";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./config.js",
-  "./mock-data.js",
-  "./app.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png"
@@ -34,9 +31,9 @@ self.addEventListener("fetch", (event) => {
   // Jangan cache request ke Google Apps Script / domain eksternal lain
   if (url.origin !== self.location.origin) return;
 
-  // Strategi Network-First agar update dari Cloudflare selalu langsung masuk
+  // Strategi Network-First (bypass HTTP cache) agar update dari Cloudflare selalu langsung masuk
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: "no-cache" })
       .then((res) => {
         if (res && res.status === 200) {
           const copy = res.clone();
